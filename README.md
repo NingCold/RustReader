@@ -9,16 +9,17 @@
 </p>
 
 <p align="center">
-  <strong><a href="docs/DEVELOPMENT.md">在 Windows 上构建</a></strong>
+  <strong><a href="https://github.com/NingCold/RustReader/releases/download/v1.2.0/RustReader-1.2.0-windows-x64.zip">下载 Windows x64 便携版（v1.2.0）</a></strong>
+  · <a href="https://github.com/NingCold/RustReader/releases/latest">最新发布</a>
   · <a href="docs/PORTABLE.md">使用指南</a>
-  · <a href="docs/ARCHITECTURE.md">技术架构</a>
+  · <a href="docs/DEVELOPMENT.md">从源码构建</a>
 </p>
 
 ![在三个标签间切换 PDF、TXT 和 EPUB，左侧是章节目录，正文保留插图和脚注](docs/images/v110-epub.png)
 
 ## 开始阅读
 
-RustReader 适用于 Windows 10 / 11 x64。按[开发指南](docs/DEVELOPMENT.md)从源码运行，或构建便携包。使用便携包时，完整解压后运行 `rustreader.exe`，把 `pdfium.dll` 和 `ocr/` 留在程序旁。
+适用于 **Windows 10 / 11 x64**，无需安装 Rust。完整解压 ZIP，运行 `rustreader.exe`。请把 `pdfium.dll` 和 `ocr/` 留在程序旁，分别用于 PDF 阅读和离线文字识别。
 
 一次拖入几份文档，每份都会在独立标签中打开。下次按 **Alt+Home** 回到阅读记录，选一本书就能从上次的位置继续。
 
