@@ -39,6 +39,8 @@ function Test-CompletePackage([IO.FileInfo]$File) {
         foreach ($entry in $zip.Entries) {
             if (!$entry.FullName.StartsWith($prefix, [StringComparison]::Ordinal)) { return $false }
             $name = $entry.FullName.Substring($prefix.Length)
+            # Public packages include the project license; earlier packages predate it.
+            if ($name -ceq 'LICENSE' -and $entry.Length -gt 0) { continue }
             if ($name -cnotin $required -and $name -cnotlike 'licenses/*' -and $name -cnotlike 'ocr/licenses/*') {
                 return $false
             }
