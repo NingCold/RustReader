@@ -1,0 +1,137 @@
+name: Windows CI & Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  check:
+    name: Windows x64 checks
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      RUSTREADER_STATE_DIR: ${{ github.workspace }}\.cache\ci-state
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust stable MSVC
+        id: toolchain
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "version=$(rustc --version)" >> $env:GITHUB_OUTPUT
+      - run: cargo fmt --all -- --check
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/debug
+          key: windows-2025-check-${{ steps.toolchain.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Supply a Chinese font for the Unicode form test on minimal Windows images
+        run: |
+          if (!(Test-Path "$env:WINDIR/Fonts/msyh.ttc") -and !(Test-Path "$env:WINDIR/Fonts/simsun.ttc")) {
+            $font = "$env:RUNNER_TEMP/NotoSansCJKsc-Regular.otf"
+            Invoke-WebRequest 'https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf' -OutFile $font
+            "RUSTREADER_TEST_FORM_FONT=$font" >> $env:GITHUB_ENV
+          }
+      - run: cargo test --all-targets --locked
+      - run: cargo build --locked
+      - run: ./scripts/setup-pdfium.ps1
+      - run: cargo run --locked --example check_pdfium
+      - name: Delete and undo PDF pages
+        run: cargo test --locked --lib tool_tests -- --include-ignored --test-threads=1
+      - name: Split and replace PDF pages
+        run: cargo run --locked --example m6_parts_smoke
+
+  version:
+    name: Check release version
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      candidate: ${{ steps.plan.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/release-version.py
+
+  package:
+    name: Build and verify portable ZIP
+    needs: version
+    if: needs.version.outputs.candidate != ''
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy --no-self-update
+      - run: cargo fetch --locked --target x86_64-pc-windows-msvc
+      - run: ./scripts/setup-pdfium.ps1
+      - run: ./scripts/setup-ocr.ps1
+      - run: ./scripts/package-windows.ps1 -IncludeOcr
+      - run: ./scripts/test-portable.ps1 -Archive "dist/RustReader-$env:VERSION-windows-x64.zip" -Version $env:VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-windows-x64
+          path: dist/RustReader-${{ env.VERSION }}-windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    name: Publish GitHub Release
+    needs: [check, version, package]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-windows-x64
+      - name: Release the exact tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.candidate }}
+        run: |
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "main has advanced; the newer workflow owns publication."
+            exit 0
+          fi
+          tag="v$VERSION"
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Tag $tag already exists. Inspect it before retrying."
+            exit 1
+          fi
+          gh release create "$tag" "RustReader-$VERSION-windows-x64.zip" \
+            --target "$GITHUB_SHA" --title "RustReader $VERSION" --generate-notes \
+            --notes "Windows x64 完整便携版，含 PDFium 和离线中英文 OCR。下载 RustReader-$VERSION-windows-x64.zip，完整解压后运行 rustreader.exe。RustReader 自有代码采用 GPL-3.0-only。[下载本版本项目源码]($GITHUB_SERVER_URL/$GH_REPO/archive/$GITHUB_SHA.zip)"

@@ -1,0 +1,92 @@
+[
+  {
+    "packages": ["accesskit-0.25.2", "accesskit_consumer-0.39.2", "accesskit_windows-0.35.2"],
+    "upstream": "https://github.com/AccessKit/accesskit/tree/f3026222559c7f5f46d8f25cb7404de68eb149f0",
+    "files": [
+      "licenses/rust/accesskit/LICENSE-APACHE",
+      "licenses/rust/accesskit/LICENSE-MIT",
+      "licenses/rust/accesskit/LICENSE.chromium",
+      "licenses/rust/accesskit/AUTHORS",
+      "licenses/rust/accesskit/NOTICE.txt"
+    ]
+  },
+  {
+    "packages": ["accesskit_winit-0.34.2"],
+    "upstream": "https://github.com/AccessKit/accesskit/tree/f3026222559c7f5f46d8f25cb7404de68eb149f0/adapters/winit",
+    "files": [
+      "licenses/rust/accesskit/LICENSE-APACHE",
+      "licenses/rust/accesskit/AUTHORS",
+      "licenses/rust/accesskit/NOTICE.winit.txt"
+    ]
+  },
+  {
+    "packages": ["alloc-stdlib-0.2.4"],
+    "upstream": "https://github.com/dropbox/rust-alloc-no-stdlib/tree/ae42d22078b98549e987d2f03d12df7b984fde47",
+    "files": ["licenses/rust/alloc-stdlib/LICENSE"]
+  },
+  {
+    "packages": ["app_units-0.7.8"],
+    "upstream": "https://github.com/servo/app_units/tree/2e4e0e0ad8b43bf49a1d3d84e3ca4c55367314a7",
+    "files": ["licenses/rust/LICENSE-MPL-2.0"]
+  },
+  {
+    "packages": ["clipboard-win-5.4.3"],
+    "upstream": "https://github.com/DoumanAsh/clipboard-win/tree/ed27008ae5d1f10cfbb266de039f0fb35fd05a56",
+    "files": ["licenses/rust/clipboard-win/LICENSE"]
+  },
+  {
+    "packages": ["dwrote-0.11.5"],
+    "upstream": "https://github.com/servo/dwrote-rs/tree/5bbe910f7156213cdbaca4e1addfe85ea8b421ef",
+    "files": ["licenses/rust/LICENSE-MPL-2.0"]
+  },
+  {
+    "packages": ["ecolor-0.37.0", "egui-0.37.0", "egui-wgpu-0.37.0", "egui-winit-0.37.0", "emath-0.37.0", "epaint_default_fonts-0.37.0"],
+    "upstream": "https://github.com/emilk/egui/tree/841a328ba2dd8f6996beb7189ebb7fc00e668a2a",
+    "files": ["vendor/epaint/LICENSE-APACHE", "vendor/epaint/LICENSE-MIT"]
+  },
+  {
+    "packages": ["eframe-0.37.0", "egui_system_font_provider-0.37.0"],
+    "upstream": "https://github.com/emilk/egui/tree/3c6eb8261c3293ad9c7ea1ed58487e038860ebef",
+    "files": ["vendor/epaint/LICENSE-APACHE", "vendor/epaint/LICENSE-MIT"]
+  },
+  {
+    "packages": ["gl_generator-0.14.0"],
+    "upstream": "https://github.com/brendanzab/gl-rs/tree/ea503e8d5fb6d73c6030e6191ce738cd3bf3433e",
+    "files": ["licenses/rust/LICENSE-APACHE", "licenses/rust/gl/NOTICE.txt"]
+  },
+  {
+    "packages": ["khronos_api-3.1.0"],
+    "upstream": "https://github.com/brendanzab/gl-rs/tree/f150967b1c44ae888e6676f93f639ebc82771bdc",
+    "files": [
+      "licenses/rust/LICENSE-APACHE",
+      "licenses/rust/gl/NOTICE.txt",
+      "licenses/rust/gl/LICENSE.egl",
+      "licenses/rust/gl/LICENSE.angle"
+    ]
+  },
+  {
+    "packages": ["pdfium-render-0.9.5"],
+    "upstream": "https://github.com/ajrcarey/pdfium-render/tree/06952ffbca7d7c9336ac7f0313e84fa259712df6",
+    "files": ["licenses/rust/LICENSE-APACHE"]
+  },
+  {
+    "packages": ["profiling-1.0.18"],
+    "upstream": "https://github.com/aclysma/profiling/tree/8271551172eb6fa4cba47369aedd93790c623df9",
+    "files": ["licenses/rust/profiling/LICENSE-APACHE", "licenses/rust/profiling/LICENSE-MIT"]
+  },
+  {
+    "packages": ["spirv-0.4.0+sdk-1.4.341.0"],
+    "upstream": "https://github.com/gfx-rs/rspirv/tree/8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4",
+    "files": ["licenses/rust/LICENSE-APACHE", "licenses/rust/spirv/LICENSE.grammar"]
+  },
+  {
+    "packages": ["webrender_api-0.70.0"],
+    "upstream": "https://github.com/servo/webrender/tree/2e341fa14234aa6f1dfb8d3309e7eae0f5d1d7f7",
+    "files": ["licenses/rust/LICENSE-MPL-2.0"]
+  },
+  {
+    "packages": ["wr_glyph_rasterizer-0.70.1"],
+    "upstream": "https://github.com/servo/webrender/tree/d399b904fdce7bab553fb6514204790155a7fb07",
+    "files": ["licenses/rust/LICENSE-MPL-2.0"]
+  }
+]

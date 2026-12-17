@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="name">
+  <title id="name">RustReader — 页形 R</title>
+  <path fill="#4F79A5" d="M26 12 H78 L106 40 V51 C106 66 97 77 83 81 L105 108 Q110 116 101 116 H84 Q80 116 78 113 L55 82 H45 V110 Q45 116 39 116 H26 Q20 116 20 110 V18 Q20 12 26 12 Z M45 35 V61 H66 C76 61 81 56 81 48 C81 40 76 35 66 35 Z"/>
+  <path fill="#C9DCF0" d="M78 12 L106 40 H86 Q78 40 78 32 Z"/>
+</svg>

@@ -1,0 +1,8 @@
+/target/
+/.cache/
+/dist/
+/local-documents/
+/.venv/
+__pycache__/
+/native/pdfium/8125/
+/native/ocr/5.5.2/

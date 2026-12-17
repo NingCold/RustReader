@@ -1,0 +1,54 @@
+[package]
+name = "rustreader"
+version = "1.2.0"
+edition = "2024"
+rust-version = "1.95"
+description = "A local PDF, TXT and EPUB reader for Windows"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wgpu"] }
+pdfium-render = { version = "=0.9.5", default-features = false, features = ["pdfium_8125"] }
+lopdf = { version = "=0.47.0", default-features = false }
+rfd = { version = "=0.18.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+regex-automata = { version = "=0.4.18", default-features = false, features = ["std", "meta", "unicode", "hybrid", "perf"] }
+regex-syntax = "=0.8.11"
+tempfile = "=3.27.0"
+png = "=0.18.1"
+skrifa = "=0.44.0"
+write-fonts = { version = "=0.50.0", default-features = false }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
+zip = { version = "=9.0.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+encoding_rs = "=0.8.44"
+chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
+chardetng = "=0.1.17"
+roxmltree = "=0.21.2"
+crc32fast = "=1.5.4"
+
+[target.'cfg(windows)'.dependencies]
+dwrote = { version = "=0.11.5", default-features = false }
+egui_system_font_provider = "=0.37.0"
+webrender_api = "=0.70.0"
+wr_glyph_rasterizer = { version = "=0.70.1", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[build-dependencies]
+cc = "=1.11.1"
+
+[lints.clippy]
+all = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[patch.crates-io]
+epaint = { path = "vendor/epaint" }

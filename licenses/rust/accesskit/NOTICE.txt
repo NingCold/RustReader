@@ -1,0 +1,16 @@
+AccessKit: accesskit, accesskit_consumer, accesskit_windows
+
+Copyright 2021 The AccessKit Authors. All rights reserved.
+Copyright 2022 The AccessKit Authors. All rights reserved.
+Copyright 2023 The AccessKit Authors. All rights reserved.
+Copyright 2024 The AccessKit Authors. All rights reserved.
+See AUTHORS, LICENSE-APACHE and LICENSE-MIT.
+
+accesskit/src/geometry.rs is derived from kurbo.
+Copyright 2018 The kurbo Authors.
+See LICENSE-APACHE and LICENSE-MIT.
+
+Portions of these crates are derived from Chromium's accessibility abstraction.
+Copyright 2018 The Chromium Authors. All rights reserved.
+Copyright 2021 The Chromium Authors. All rights reserved.
+See LICENSE.chromium.

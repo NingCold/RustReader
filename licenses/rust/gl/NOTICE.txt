@@ -1,0 +1,8 @@
+gl_generator and khronos_api (gl-rs)
+Copyright 2015 Brendan Zabarauskas and the gl-rs developers
+Copyright 2015-2016 Brendan Zabarauskas and the gl-rs developers
+
+OpenGL, GLX and WGL XML registries in khronos_api
+Copyright (c) 2013-2018 The Khronos Group Inc.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE-APACHE).
