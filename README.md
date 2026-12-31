@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/NingCold/RustReader/releases/download/v1.2.0/RustReader-1.2.0-windows-x64.zip">下载 Windows x64 便携版（v1.2.0）</a></strong>
+  <strong><a href="https://github.com/NingCold/RustReader/releases/download/v1.2.1/RustReader-1.2.1-windows-x64.zip">下载 Windows x64 便携版（v1.2.1）</a></strong>
   · <a href="https://github.com/NingCold/RustReader/releases/latest">最新发布</a>
   · <a href="docs/PORTABLE.md">使用指南</a>
   · <a href="docs/DEVELOPMENT.md">从源码构建</a>
@@ -21,7 +21,7 @@
 
 适用于 **Windows 10 / 11 x64**，无需安装 Rust。完整解压 ZIP，运行 `rustreader.exe`。请把 `pdfium.dll` 和 `ocr/` 留在程序旁，分别用于 PDF 阅读和离线文字识别。
 
-一次拖入几份文档，每份都会在独立标签中打开。下次按 **Alt+Home** 回到阅读记录，选一本书就能从上次的位置继续。
+拖入文件或从资源管理器用 RustReader 打开另一份文档，默认会在已有窗口增加标签。想并排对照两本书，选 **菜单 → 新建窗口**。各窗口共享阅读记录，按 **Alt+Home** 就能回去接着读。
 
 ## PDF 保留原版，电子书自由排版
 
