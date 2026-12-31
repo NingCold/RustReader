@@ -28,6 +28,146 @@ fn await_marker(path: &Path) {
     }
 }
 
+fn await_recent(
+    worker: &StorageWorker,
+    library: &mut ReadingLibrary,
+    pending: &Changes,
+    expected: &[&Path],
+) {
+    let start = Instant::now();
+    loop {
+        worker.refresh_recent(library, pending);
+        if library
+            .recent()
+            .map(|(p, _)| p.as_path())
+            .eq(expected.iter().copied())
+        {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            library.recent
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn idle_window_receives_new_visits_reordering_and_removals_without_saving() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.json");
+    let (reader, mut home) = started(&path);
+    let (writer, mut other) = started(&path);
+    let pdf = Path::new("paper.pdf");
+    let book = Path::new("长夜.epub");
+    let mut pending = Changes::default();
+    let mut view = ViewPreferences::default();
+    view.anchor.page = 7;
+    pending.update_view(&mut home, pdf, &ViewPreferences::default(), view.clone());
+    pending.visit(&mut home, pdf, SystemTime::UNIX_EPOCH);
+    let mark = TextMark {
+        body: "本窗口的草稿".into(),
+        ..Default::default()
+    };
+    pending.edit_personal(
+        &mut home,
+        book,
+        PersonalEdit::Bookmark("a".into(), Some(mark.clone())),
+    );
+
+    let mut changes = Changes::default();
+    changes.theme("dark");
+    changes.record(pdf.into(), None, Default::default());
+    changes.edit_personal(
+        &mut other,
+        book,
+        PersonalEdit::Progress(Box::new(TextRecord {
+            title: "长夜".into(),
+            progress: 0.75,
+            ..Default::default()
+        })),
+    );
+    changes.visit(&mut other, book, SystemTime::now());
+    writer.save(changes);
+    assert!(matches!(event(&writer), StorageEvent::Saved));
+    await_recent(&reader, &mut home, &pending, &[book, pdf]);
+    assert_eq!(home.theme, "system");
+    assert_eq!(home.view_ref(pdf), Some(&view));
+    assert_eq!(home.personal().text[book].title, "长夜");
+    assert_eq!(home.personal().text[book].progress, 0.75);
+    assert_eq!(home.personal().text[book].bookmarks["a"], mark);
+
+    let mut revisit = Changes::default();
+    revisit.visit(&mut other, pdf, SystemTime::now());
+    writer.save(revisit);
+    assert!(matches!(event(&writer), StorageEvent::Saved));
+    await_recent(&reader, &mut home, &pending, &[pdf, book]);
+    let mut remove = Changes::default();
+    remove.remove_recent(&mut other, pdf);
+    writer.save(remove);
+    assert!(matches!(event(&writer), StorageEvent::Saved));
+    await_recent(&reader, &mut home, &pending, &[book]);
+    assert_eq!(home.view_ref(pdf), Some(&view));
+    assert_eq!(load(&path).unwrap().view_ref(pdf).unwrap().anchor.page, 0);
+    assert!(reader.events.try_recv().is_err());
+    reader.save(pending);
+    assert!(matches!(event(&reader), StorageEvent::Saved));
+    let disk = load(&path).unwrap();
+    assert_eq!(disk.recent, [book.to_owned()]);
+    assert_eq!(disk.view_ref(pdf), Some(&view));
+    assert_eq!(disk.personal().text[book].bookmarks["a"], mark);
+}
+
+#[test]
+fn delayed_visits_and_passive_promotions_keep_the_most_recent_window_first() {
+    let mut library = ReadingLibrary::default();
+    let first = Path::new("first.pdf");
+    let second = Path::new("second.pdf");
+    let now = SystemTime::now();
+    let mut changes = Changes::default();
+    changes.visit(&mut library, second, now);
+    changes.visit(&mut library, first, now - Duration::from_secs(2));
+    changes.promote(&mut library, first);
+    assert!(
+        library
+            .recent()
+            .map(|(p, _)| p.as_path())
+            .eq([second, first])
+    );
+    changes.visit(&mut library, first, now + Duration::from_secs(1));
+    assert!(
+        library
+            .recent()
+            .map(|(p, _)| p.as_path())
+            .eq([first, second])
+    );
+}
+
+#[test]
+fn stale_refresh_cannot_restore_an_entry_while_its_removal_is_in_flight() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.json");
+    let (worker, mut home) = started(&path);
+    let pdf = Path::new("paper.pdf");
+    let mut initial = Changes::default();
+    initial.record(pdf.into(), None, Default::default());
+    worker.save(initial);
+    assert!(matches!(event(&worker), StorageEvent::Saved));
+    // The first committed snapshot has not yet been consumed by the UI.
+    let lock = fs::File::open(path.with_extension("lock")).unwrap();
+    lock.lock().unwrap();
+    let mut remove = Changes::default();
+    remove.remove_recent(&mut home, pdf);
+    worker.save(remove);
+    worker.refresh_recent(&mut home, &Changes::default());
+    assert_eq!(home.recent().len(), 0);
+    drop(lock);
+    assert!(matches!(event(&worker), StorageEvent::Saved));
+    worker.refresh_recent(&mut home, &Changes::default());
+    assert_eq!(home.recent().len(), 0);
+}
+
 // Invoked by the parent test as two independent OS processes. No shared
 // in-process mutex could make this pass.
 #[test]
@@ -83,6 +223,7 @@ fn independent_writers_merge_under_the_disk_lock() {
         br#"{"documents":[{"path":"shared.pdf","view":{"sidebar_open":false}}]}"#,
     )
     .unwrap();
+    let (observer, mut home) = started(&path);
     let lock = fs::File::create(path.with_extension("lock")).unwrap();
     lock.lock().unwrap();
     let mut children: Vec<_> = ["a", "b"]
@@ -118,6 +259,12 @@ fn independent_writers_merge_under_the_disk_lock() {
     }
     let done = load(&path).unwrap();
     assert_eq!(done.recent().len(), 3);
+    let order: Vec<_> = done.recent().map(|(p, _)| p.as_path()).collect();
+    await_recent(&observer, &mut home, &Changes::default(), &order);
+    assert_eq!(
+        home.view_ref(Path::new("shared.pdf")),
+        done.view_ref(Path::new("shared.pdf"))
+    );
     assert_eq!(done.theme, "dark");
     assert_eq!(done.latin_font, "arial");
     assert_eq!(done.chinese_font, "simhei");

@@ -1,7 +1,6 @@
 //! A missing file can be rebound only after explicit confirmation and content
 //! verification. Never perform large file reads in the UI, PDF or JSON worker.
 use super::*;
-use crate::editing::FileStamp;
 use std::io::Read;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +139,7 @@ fn capture(state: &Path, paths: BTreeSet<PathBuf>) -> Result<(), String> {
         }
         Ok(())
     })
+    .map(drop)
 }
 
 #[derive(PartialEq)]
@@ -292,6 +292,7 @@ fn commit(
         latest.personal.identities.insert(to.to_owned(), candidate);
         Ok(())
     })
+    .map(drop)
 }
 
 #[cfg(test)]

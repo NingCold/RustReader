@@ -1,6 +1,6 @@
 [package]
 name = "rustreader"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2024"
 rust-version = "1.95"
 description = "A local PDF, TXT and EPUB reader for Windows"
@@ -32,6 +32,7 @@ roxmltree = "=0.21.2"
 crc32fast = "=1.5.4"
 
 [target.'cfg(windows)'.dependencies]
+interprocess = "=2.4.11"
 dwrote = { version = "=0.11.5", default-features = false }
 egui_system_font_provider = "=0.37.0"
 webrender_api = "=0.70.0"

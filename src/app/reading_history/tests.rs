@@ -223,6 +223,15 @@ fn real_app_idle_tabs_do_not_reenter_mru_and_reopen_restores_the_view() {
         StorageEvent::Saved
     ));
     drop(other);
+    pump(&mut app, &ctx, &mut host, |a| {
+        a.library
+            .recent()
+            .next()
+            .is_some_and(|(p, _)| p == &other_path)
+    });
+    assert_eq!(app.active, Some(0));
+    assert_eq!(app.tabs[0].pdf().unwrap().snapshot(), view);
+    assert!(app.dirty_since.is_none() && app.history.pending.is_empty());
     app.history.pending.theme("dark");
     app.close_immediately(15);
     pump(&mut app, &ctx, &mut host, |_| {
@@ -234,7 +243,7 @@ fn real_app_idle_tabs_do_not_reenter_mru_and_reopen_restores_the_view() {
     );
     assert_eq!(
         app.library.recent().next().unwrap().0,
-        &files[0],
+        &other_path,
         "closing a background tab must not promote a different tab"
     );
     app.close_immediately(0);

@@ -1,17 +1,19 @@
 //! Personal reading state only. All disk access stays on this worker thread.
 
+use crate::editing::FileStamp;
 use crate::reading::{
     FitMode, PageLayout, ReadingAnchor, ReadingMode, SidebarView, ToolView, ViewPreferences,
 };
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     io::Write,
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{Arc, Mutex, mpsc},
     thread,
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 const RECENT_LIMIT: usize = 30;
@@ -138,7 +140,15 @@ impl ReadingLibrary {
     }
     fn touch(&mut self, path: &Path) {
         self.recent.retain(|p| p != path);
-        self.recent.insert(0, path.to_owned());
+        // A delayed write or an older tab's promotion must not get in
+        // front of a more recent visit from another window.
+        let at = self.last_read(path);
+        let index = self
+            .recent
+            .iter()
+            .take_while(|p| self.last_read(p) > at)
+            .count();
+        self.recent.insert(index, path.to_owned());
         // Visit dates also order favorites outside of the recent list.
         self.recent.truncate(RECENT_LIMIT);
     }
@@ -619,14 +629,22 @@ pub enum StorageEvent {
 }
 
 enum Request {
-    Save(Box<Changes>),
+    Save(u64, Box<Changes>),
     Relocate(PathBuf, PathBuf),
+    Refresh(u64),
 }
+
+// Keep at most one refresh while the UI is busy. A snapshot predating a
+// submitted batch cannot replace that batch's not-yet-acknowledged changes.
+type RecentInbox = Arc<Mutex<Option<(u64, ReadingLibrary)>>>;
 
 pub struct StorageWorker {
     pub events: mpsc::Receiver<StorageEvent>,
     sender: Option<mpsc::Sender<Request>>,
     thread: Option<thread::JoinHandle<()>>,
+    recent: RecentInbox,
+    submitted: Cell<u64>,
+    relocating: Cell<bool>,
 }
 impl StorageWorker {
     pub fn start(context: egui::Context) -> Self {
@@ -635,9 +653,17 @@ impl StorageWorker {
     fn start_at(context: egui::Context, path: Result<PathBuf, String>) -> Self {
         let (sender, requests) = mpsc::channel();
         let (events_sender, events) = mpsc::channel();
+        let recent = RecentInbox::default();
+        let inbox = recent.clone();
         let thread = thread::Builder::new()
             .name("reading-state".into())
             .spawn(move || {
+                // Sample before reading: a concurrent atomic replacement then
+                // causes another check rather than hiding the newer version.
+                let mut stamp = path
+                    .as_ref()
+                    .ok()
+                    .and_then(|p| FileStamp::read(p).ok().flatten());
                 let loaded = path.as_ref().map_err(Clone::clone).and_then(|p| load(p));
                 let writable = loaded.is_ok();
                 let _ = events_sender.send(StorageEvent::Loaded(loaded));
@@ -648,9 +674,39 @@ impl StorageWorker {
                     relocation::start(path.clone(), events_sender.clone(), context.clone());
                 let mut pending = Changes::default();
                 let mut deferred = None;
-                while let Some(request) = deferred.take().or_else(|| requests.recv().ok()) {
+                let mut serial = 0;
+                loop {
+                    let request = match deferred
+                        .take()
+                        .map(Ok)
+                        .unwrap_or_else(|| requests.recv_timeout(Duration::from_millis(400)))
+                    {
+                        Ok(request) => request,
+                        Err(mpsc::RecvTimeoutError::Timeout) => Request::Refresh(serial),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    };
                     match request {
-                        Request::Save(batch) => pending.append(*batch),
+                        Request::Refresh(id) => {
+                            let force = serial != id;
+                            serial = id;
+                            if writable
+                                && let Ok(p) = &path
+                                && let Ok(Some(next)) = FileStamp::read(p)
+                                && (force || stamp.as_ref() != Some(&next))
+                                && let Ok(mut snapshot) = load(p)
+                            {
+                                stamp = Some(next);
+                                // Retain any batch awaiting a retry on this worker.
+                                pending.apply(&mut snapshot);
+                                *inbox.lock().unwrap() = Some((serial, snapshot));
+                                context.request_repaint();
+                            }
+                            continue;
+                        }
+                        Request::Save(id, batch) => {
+                            serial = id;
+                            pending.append(*batch);
+                        }
                         Request::Relocate(from, to) => {
                             if writable && pending.is_empty() {
                                 let _ = files.send(relocation::Job::Relocate(from, to));
@@ -667,7 +723,10 @@ impl StorageWorker {
                     }
                     while let Ok(next) = requests.try_recv() {
                         match next {
-                            Request::Save(new) => pending.append(*new),
+                            Request::Save(id, new) => {
+                                serial = id;
+                                pending.append(*new);
+                            }
                             other => {
                                 deferred = Some(other);
                                 break;
@@ -685,7 +744,11 @@ impl StorageWorker {
                         .map_err(Clone::clone)
                         .and_then(|p| merge_and_save(p, &pending))
                     {
-                        Ok(()) => {
+                        Ok(committed) => {
+                            // The merge may have picked up another window's
+                            // edits before the next metadata check.
+                            stamp = committed.stamp;
+                            *inbox.lock().unwrap() = Some((serial, committed.library));
                             let paths = pending.capture_paths();
                             if !paths.is_empty() {
                                 let _ = files.send(relocation::Job::Capture(paths));
@@ -706,15 +769,54 @@ impl StorageWorker {
             events,
             sender: Some(sender),
             thread: Some(thread),
+            recent,
+            submitted: Cell::new(0),
+            relocating: Cell::new(false),
+        }
+    }
+    /// Called after draining storage events, outside the relocation dialog.
+    pub fn refresh_recent(&self, library: &mut ReadingLibrary, pending: &Changes) {
+        // The file verifier commits moves independently. Reject snapshots
+        // queued before its result, including those from the pre-move flush.
+        if self.relocating.replace(false) {
+            self.submitted.set(self.submitted.get() + 1);
+            if let Some(sender) = &self.sender {
+                let _ = sender.send(Request::Refresh(self.submitted.get()));
+            }
+            return;
+        }
+        let Some((serial, mut snapshot)) = self.recent.lock().unwrap().take() else {
+            return;
+        };
+        if serial != self.submitted.get() {
+            return;
+        }
+        // Reapply edits made since the last flush. Do not restore window
+        // settings, re-activate a tab or enqueue another save on refresh.
+        pending.apply(&mut snapshot);
+        library.recent = snapshot.recent;
+        library.last_read = snapshot.last_read;
+        library.removed_at = snapshot.removed_at;
+        for path in &library.recent {
+            if let Some(view) = snapshot.views.remove(path) {
+                library.views.insert(path.clone(), view);
+            }
+            if let Some(record) = snapshot.personal.text.remove(path) {
+                library.personal.text.insert(path.clone(), record);
+            }
         }
     }
     pub fn save(&self, changes: Changes) {
         if let Some(sender) = &self.sender {
-            let _ = sender.send(Request::Save(Box::new(changes)));
+            if !changes.is_empty() {
+                self.submitted.set(self.submitted.get() + 1);
+            }
+            let _ = sender.send(Request::Save(self.submitted.get(), Box::new(changes)));
         }
     }
     pub fn relocate(&self, from: PathBuf, to: PathBuf) {
         if let Some(sender) = &self.sender {
+            self.relocating.set(true);
             let _ = sender.send(Request::Relocate(from, to));
         }
     }
@@ -761,7 +863,11 @@ fn save(path: &std::path::Path, library: &ReadingLibrary) -> Result<(), String> 
     };
     attempt().map_err(|e| format!("阅读记录保存失败：{e}。请在退出前从菜单中重试保存阅读记录。"))
 }
-fn merge_and_save(path: &Path, changes: &Changes) -> Result<(), String> {
+struct Committed {
+    library: ReadingLibrary,
+    stamp: Option<FileStamp>,
+}
+fn merge_and_save(path: &Path, changes: &Changes) -> Result<Committed, String> {
     locked_update(path, |library| {
         changes.apply(library);
         Ok(())
@@ -770,7 +876,7 @@ fn merge_and_save(path: &Path, changes: &Changes) -> Result<(), String> {
 fn locked_update(
     path: &Path,
     update: impl FnOnce(&mut ReadingLibrary) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<Committed, String> {
     use std::{
         fs::{OpenOptions, TryLockError},
         time::{Duration, Instant},
@@ -801,13 +907,14 @@ fn locked_update(
     let previous = load(path)?;
     let mut library = previous.clone();
     update(&mut library)?;
-    let result = if library == previous {
-        Ok(())
-    } else {
-        save(path, &library)
-    };
+    if library != previous {
+        save(path, &library)?;
+    }
+    // Check while the sidecar lock is still held. A later writer must
+    // be observed even if it replaces the file immediately on unlock.
+    let stamp = FileStamp::read(path).ok().flatten();
     drop(lock);
-    result
+    Ok(Committed { library, stamp })
 }
 
 #[cfg(test)]

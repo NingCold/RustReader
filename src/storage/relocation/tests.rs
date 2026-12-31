@@ -55,12 +55,18 @@ fn a_verified_move_preserves_pdf_state_and_personal_order_across_restart() {
     let StorageEvent::Loaded(Ok(mut current)) = receive(&worker) else {
         panic!()
     };
+    // A pre-move flush may still have an unconsumed snapshot in the UI.
+    let mut flush = Changes::default();
+    flush.theme("dark");
+    worker.save(flush);
+    assert!(matches!(receive(&worker), StorageEvent::Saved));
     worker.relocate(old.clone(), new.clone());
     let StorageEvent::Relocated { from, to, result } = receive(&worker) else {
         panic!()
     };
     result.unwrap();
     current.apply_relocation(&from, &to);
+    worker.refresh_recent(&mut current, &Changes::default());
     drop(worker);
 
     let saved = load(&state).unwrap();

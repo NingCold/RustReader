@@ -185,6 +185,13 @@ impl RustReaderApp {
             action = Some(Choose);
             ui.close();
         }
+        if ui.button("新建窗口").clicked() {
+            self.tab_session.file_error = std::env::current_exe()
+                .and_then(|exe| std::process::Command::new(exe).arg("--new-window").spawn())
+                .err()
+                .map(|error| format!("无法新建窗口：{error}"));
+            ui.close();
+        }
         if ui
             .add_enabled(!self.unavailable, shortcut(ui, "创建与合并 PDF…", "Ctrl+N"))
             .clicked()

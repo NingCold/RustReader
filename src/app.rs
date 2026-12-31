@@ -3,6 +3,8 @@ mod appearance;
 mod creation;
 mod font_settings;
 mod home;
+#[cfg(windows)]
+mod launch;
 mod lifecycle;
 mod picker;
 mod reader;
@@ -31,7 +33,46 @@ const CACHE_BUDGET: usize = 96 * 1024 * 1024;
 
 pub fn run() -> eframe::Result {
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "Starting RustReader");
-    let options = eframe::NativeOptions {
+    let mut args = std::env::args_os().skip(1).peekable();
+    let new_window = args.next_if(|s| s == "--new-window").is_some();
+    args.next_if(|s| s == "--");
+    let paths: Vec<_> = args.map(PathBuf::from).collect();
+    #[cfg(windows)]
+    let registration = match launch::register(&paths, new_window) {
+        Ok(None) => return Ok(()),
+        Ok(Some(window)) => Some(window),
+        Err(error) => {
+            tracing::warn!(%error, "Cannot share window; opening locally");
+            None
+        }
+    };
+    let mut create = Some(move |cc: &eframe::CreationContext<'_>| {
+        #[cfg(windows)]
+        appearance::UiFonts::install_system_fallback(&cc.egui_ctx);
+        let mut app = RustReaderApp::with_paths(cc, paths);
+        #[cfg(windows)]
+        if let Some(window) = registration {
+            app.inbox = Some(window.listen(cc.egui_ctx.clone()));
+        }
+        app
+    });
+
+    // Try one backend before enumerating every GPU/API on hybrid laptops.
+    // Never retry after the app (and its single PDF owner) has been created.
+    let fast = cfg!(windows) && std::env::var_os("WGPU_BACKEND").is_none();
+    let result = run_window(fast, &mut create);
+    if fast && create.is_some() && matches!(result, Err(eframe::Error::Wgpu(_))) {
+        tracing::warn!("OpenGL initialization failed; retrying automatic GPU selection");
+        return run_window(false, &mut create);
+    }
+    result
+}
+
+fn run_window(
+    fast: bool,
+    create: &mut Option<impl FnOnce(&eframe::CreationContext<'_>) -> RustReaderApp>,
+) -> eframe::Result {
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(appearance::app_icon())
             .with_decorations(!cfg!(windows))
@@ -42,17 +83,20 @@ pub fn run() -> eframe::Result {
         system_font_fallback: !cfg!(windows),
         ..Default::default()
     };
+    if fast
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
+    {
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+    }
     eframe::run_native(
         "RustReader",
         options,
-        Box::new(|cc| {
-            #[cfg(windows)]
-            appearance::UiFonts::install_system_fallback(&cc.egui_ctx);
-            Ok(Box::new(RustReaderApp::new(cc)))
-        }),
+        Box::new(|cc| Ok(Box::new(create.take().expect("one root window")(cc)))),
     )
 }
 struct RustReaderApp {
+    #[cfg(windows)]
+    inbox: Option<launch::Inbox>,
     worker: PdfWorker,
     tabs: Vec<Tab>,
     tab_session: lifecycle::TabSession,
@@ -93,9 +137,6 @@ struct RustReaderApp {
     allow_exit: bool,
 }
 impl RustReaderApp {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        Self::with_paths(cc, std::env::args_os().skip(1).map(PathBuf::from))
-    }
     fn with_paths(
         cc: &eframe::CreationContext<'_>,
         paths: impl IntoIterator<Item = PathBuf>,
@@ -105,6 +146,8 @@ impl RustReaderApp {
         let library = ReadingLibrary::default();
         let font_settings = font_settings::FontSettings::new(&cc.egui_ctx, &library);
         let mut app = Self {
+            #[cfg(windows)]
+            inbox: None,
             worker: PdfWorker::start(cc.egui_ctx.clone()),
             tabs: Vec::new(),
             tab_session: Default::default(),
@@ -289,6 +332,10 @@ impl RustReaderApp {
                     self.location_finished(context, from, to, result)
                 }
             }
+        }
+        if !self.shelf.relocating() {
+            self.storage
+                .refresh_recent(&mut self.library, &self.history.pending);
         }
         while let Ok(event) = self.worker.events.try_recv() {
             if let WorkerEvent::Unavailable(message) = event {
@@ -752,6 +799,12 @@ impl RustReaderApp {
     }
 }
 impl eframe::App for RustReaderApp {
+    #[cfg(windows)]
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Also runs when minimized, unlike ui().
+        self.receive_launches(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.frame += 1;
         self.poll(ui.ctx());
